@@ -10,7 +10,8 @@ import tempfile
 
 root = Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory(prefix="robocar-tests-") as directory:
-    for source in ("test_control.cpp", "test_encoder_verification.cpp", "test_oled.cpp"):
+    for source in ("test_control.cpp", "test_encoder_verification.cpp", "test_oled.cpp",
+                   "test_status_led.cpp"):
         binary = Path(directory) / Path(source).stem
         subprocess.run(
             [

@@ -1,5 +1,6 @@
 #include "EncoderVerification.h"
 #include "Radio.h"
+#include "StatusLed.h"
 
 #include <Arduino.h>
 #include <driver/gpio.h>
@@ -39,6 +40,7 @@ unsigned inputLength = 0;
 bool discardInput = false;
 uint32_t inputAt = 0;
 Radio radio;
+status_led::StatusLed statusLed;
 uint32_t benchSession = 0;
 bool resultSeen = false;
 bool watchdogReady = false;
@@ -323,6 +325,7 @@ void setup() {
     pinMode(limits::kIndexOrStopPin, INPUT);  // External 10k pull-up to 3V3.
     if (limits::kOutputIndexEnabled)
         attachInterrupt(limits::kIndexOrStopPin, outputIndex, FALLING);
+    statusLed.begin(millis());
     Serial.setTxBufferSize(2048);
     Serial.begin(115200);
     // Startup diagnostics precede the USB protocol hello. Radio is display-only:
@@ -381,5 +384,6 @@ void loop() {
     events();
     flushMessage();
     outputs(millis());  // Applies any TX queue fault before the next iteration.
+    statusLed.update(status_led::bench(session.state, session.result.status), millis());
     delay(1);
 }

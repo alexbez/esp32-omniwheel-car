@@ -5,6 +5,11 @@
 namespace config {
 constexpr uint8_t kControllerAddress[6] = {0x8C, 0x41, 0xF2, 0xAE, 0xE2, 0xB9};
 
+// One external WS2812 (GRB, 800 kHz). GPIO2 must stay LOW/floating at boot.
+constexpr bool kStatusLedEnabled = true;
+constexpr uint8_t kStatusLedPin = 2;
+constexpr uint8_t kStatusLedBrightness = 24;  // Maximum channel value, 0..255.
+
 constexpr uint8_t kOledSda = 21;
 constexpr uint8_t kOledScl = 22;
 constexpr uint8_t kOledAddress = 0x3C;  // Use 0x3D if selected on the OLED PCB.

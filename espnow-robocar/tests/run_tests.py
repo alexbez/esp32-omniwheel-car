@@ -18,7 +18,8 @@ with tempfile.TemporaryDirectory(prefix="robocar-tests-") as directory:
     provision["provision"](private, bytes([2, 0, 0, 0, 0, 1]),
                            bytes([2, 0, 0, 0, 0, 2]))
     for source in ("test_control.cpp", "test_encoder_verification.cpp",
-                   "test_link.cpp", "test_radio.cpp", "test_telemetry.cpp"):
+                   "test_link.cpp", "test_radio.cpp", "test_telemetry.cpp",
+                   "test_status_led.cpp"):
         binary = Path(directory) / Path(source).stem
         extra = [str(root / "src" / "Radio.cpp")] if source == "test_radio.cpp" else []
         subprocess.run(

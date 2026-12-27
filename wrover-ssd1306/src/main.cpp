@@ -1,6 +1,7 @@
 #include "Control.h"
 #include "Config.h"
 #include "Oled.h"
+#include "StatusLed.h"
 
 #include <Arduino.h>
 #include <Bluepad32.h>
@@ -39,6 +40,7 @@ control::ReversalGuard reversals[4] = {
 control::Safety safety;
 ControllerPtr gamepad = nullptr;
 Oled screen;
+status_led::StatusLed statusLed;
 bool receivedInput = false;
 bool deadman = false;
 bool stopButton = false;
@@ -252,6 +254,7 @@ void setup() {
         pinMode(w.encoderB, INPUT);
         attachInterruptArg(w.encoderA, encoderRise, &encoders[i], RISING);
     }
+    statusLed.begin(millis());
     Serial.setTxBufferSize(512);
     Serial.begin(115200);
     Serial.println("\nWROVER mecanum car: motor output locked unless calibration confirmed.");
@@ -304,6 +307,7 @@ void loop() {
         lastTelemetryMs = now;
         telemetry(now);
     }
+    statusLed.update(status_led::driving(safety.state, freshInput(now)), now);
     screen.pump();  // At most one short I2C transaction after safety/control work.
     delay(1);
 }

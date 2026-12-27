@@ -7,7 +7,7 @@ Independent PlatformIO project for a **two-board** controller:
   It relays controller samples over native encrypted ESP-NOW unicast.
 - **`wrover_car`**: the onboard ESP32-WROVER receives commands, controls all
   four encoder motors through two TB6612FNG drivers, and returns telemetry.
-  It is **headless: no I2C screen or other display is connected**.
+  It is **headless: no I2C screen is connected**, with one optional RGB status LED.
 - **`encoder_verify`**: separate, local USB bench firmware for the WROVER,
   with no wireless driving. The included host tool measures encoder counts;
   bench telemetry is mirrored over ESP-NOW to the T-Display.
@@ -124,7 +124,7 @@ accepted a command or that the car has stopped.
 initializes I2C, probes a display address, or allocates a local framebuffer.
 GPIO21/22 are unassigned and need no display wiring or pull-ups. The T-Display
 is the only screen in this project. The older `wrover-ssd1306/` project is a
-separate standalone variant and has not been changed.
+separate standalone variant; it supports the same RGB status LED.
 
 Driving telemetry travels over ESP-NOW at 10 Hz. The TFT refreshes at 5 Hz and
 alternates between wheel metrics and encoder/link diagnostics every three
@@ -176,10 +176,68 @@ three-pin-per-motor PWM wiring.
   pull-ups to 3.3 V. Verify the encoder PCB's supply and signal levels.
   ESP32 GPIOs are **not 5 V tolerant**; level-shift incompatible A/B outputs.
 - GPIO5 is an SDIO-slave timing strap; this project does not use SDIO-slave
-  mode. Check carrier constraints. GPIO2/12 are unused; preserve the exact
-  module's boot/flash-voltage strapping requirements.
+  mode. Check carrier constraints. GPIO2 is the status LED data pin; GPIO12
+  is unused. Preserve the module's boot/flash-voltage strapping requirements.
 - GPIO6–11 and GPIO16/17 are reserved for memory; GPIO37/38 are unavailable
   on WROVER modules. GPIO1/3 remain serial. GPIO13/14 cannot also serve JTAG.
+
+### RGB status LED (one WS2812/NeoPixel)
+
+Both `wrover_car` and `encoder_verify` support **one external 800 kHz, GRB-order
+WS2812 RGB LED**. The remote T-Display is unchanged. This is not a four-pin
+analog RGB LED or an RGBW pixel.
+
+- LED VDD → regulated **5 V**, GND → common logic ground. Budget for the
+  pixel's full rated current (typically up to 60 mA), not just its dim setting.
+  Never connect it to the 12 V motor supply.
+- **GPIO2 → 74AHCT125 input**, powered from 5 V; its output → **330 Ω series
+  resistor → LED DIN** (not DOUT). Tie that buffer channel's active-LOW OE to
+  GND and terminate unused buffer inputs. Fit 100 nF at the buffer supply and
+  100 nF plus approximately 100 µF across the pixel supply near the LED.
+  Use a proper 3.3-to-5 V logic buffer: a 5 V WS2812 does not guarantee reliable
+  operation from direct 3.3 V data. Never feed 5 V back into an ESP32 GPIO.
+- Add **10 kΩ from GPIO2 to GND** on the ESP32/buffer-input side. GPIO2 is a
+  boot strap and must be LOW or floating for serial download. Do not use a
+  module with a pull-up on this line; check carrier/onboard LED loads. Power
+  the buffer and pixel together, keep wiring short, and avoid driving unpowered
+  devices. Disconnect the data connection if it interferes with programming.
+
+Configure `kStatusLedEnabled`, `kStatusLedPin` and `kStatusLedBrightness` in
+`include/Config.h`. Defaults are enabled, GPIO2 and **24/255** maximum per-channel
+brightness. Disable it if not fitted; no LED acknowledgement is expected.
+GPIO21/22 are still free (GPIO21 is an alternative data pin for this headless
+project only); GPIO0/15 remain bench interlocks. Compile-time checks reject
+motor, encoder, bench and memory pin conflicts. Do not substitute GPIO12
+without checking flash-voltage strapping.
+
+Driving indications, highest priority first:
+
+- **Flashing red, 4 Hz:** software fault/stop; inspect T-Display/serial details.
+- **Steady amber:** calibration locked (also takes priority over missing input).
+- **Flashing blue, 1 Hz:** controller input missing/stale, including a lost bridge.
+- **Flashing yellow, 2 Hz:** center controls and release R2 to rearm.
+- **Steady green:** ready; press R2 while centered to enable driving.
+- **Steady cyan:** drive-enabled, even if targets are zero; not measured motion.
+- **White:** initialization, before the main loop starts.
+
+Fault indication reflects the current receiver safety state; existing
+calibration-lock/fault-reset behavior is unchanged. A link lost while driving
+normally faults rather than showing blue.
+
+Bench indications: steady violet = idle; violet flashing at 1 Hz = manual
+measurement; yellow flashing at 2 Hz = waiting for deadman release/press;
+cyan flashing at 4 Hz = powered trial; steady green = completed PASS;
+steady red = completed FAIL/not measured; red flashing at 4 Hz = bench fault.
+Bench LED status is local: it does not depend on the read-only radio mirror,
+and does not authorize tests or replace USB heartbeat/physical interlocks.
+
+The native RMT channel 0 generates the waveform and >300 µs latch asynchronously.
+Updates run after motor safety/control work, skip busy transfers and unchanged
+colors, and add no LED libraries, motor PWM channels or animation delays.
+Driver errors disable LED updates until reboot without changing motor logic.
+A disconnected pixel is not detectable; a frozen/green/off LED does **not**
+prove that motors are stopped or hardware RUN is off. Physical color, electrical
+and control-timing verification still require raised-wheel hardware testing.
 
 ### Electrical checks
 

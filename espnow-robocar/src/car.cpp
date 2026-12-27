@@ -2,6 +2,7 @@
 #include "Config.h"
 #include "Radio.h"
 #include "RemoteControl.h"
+#include "StatusLed.h"
 
 #include <Arduino.h>
 #include <driver/gpio.h>
@@ -37,6 +38,7 @@ control::ReversalGuard reversals[4] = {
 remote::Receiver receiver(1);
 control::Safety& safety = receiver.safety;
 Radio radio;
+status_led::StatusLed statusLed;
 bool watchdogReady = false;
 bool radioBroken = false;
 uint32_t lastControlUs = 0;
@@ -213,6 +215,7 @@ void setup() {
         pinMode(w.encoderB, INPUT);
         attachInterruptArg(w.encoderA, encoderRise, &encoders[i], RISING);
     }
+    statusLed.begin(millis());
     Serial.setTxBufferSize(512);
     Serial.begin(115200);
     Serial.println("\nESP-NOW WROVER car: motor output locked unless calibration confirmed.");
@@ -257,5 +260,6 @@ void loop() {
         lastTelemetryMs = now;
         telemetry(now);
     }
+    statusLed.update(status_led::driving(safety.state, receiver.fresh(now)), now);
     delay(1);
 }

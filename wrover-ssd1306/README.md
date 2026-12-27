@@ -57,6 +57,57 @@ whole frame. Busy frames are skipped. A missing OLED does not prevent serial
 operation. An I2C transfer error disables further display updates until reboot;
 a frozen display is **not** evidence that the motors are stopped.
 
+### RGB status LED (one WS2812/NeoPixel)
+
+Driving and `encoder_verify` firmware support **one external 800 kHz, GRB-order
+WS2812 RGB LED**. This is not a four-pin analog RGB LED or an RGBW pixel.
+
+- LED VDD → regulated **5 V**, GND → common logic ground. Budget for the
+  pixel's full rated current (typically up to 60 mA), not just its dim setting.
+  Never connect it to the 12 V motor supply.
+- **GPIO2 → 74AHCT125 input**, powered from 5 V; its output → **330 Ω series
+  resistor → LED DIN** (not DOUT). Tie that buffer channel's active-LOW OE to
+  GND and terminate unused buffer inputs. Fit 100 nF at the buffer supply and
+  100 nF plus approximately 100 µF across the pixel supply near the LED.
+  Use a proper 3.3-to-5 V logic buffer: a 5 V WS2812 does not guarantee reliable
+  operation from direct 3.3 V data. Never feed 5 V back into an ESP32 GPIO.
+- Add **10 kΩ from GPIO2 to GND** on the ESP32/buffer-input side. GPIO2 is a
+  boot strap and must be LOW or floating for serial download. Do not use a
+  module with a pull-up on this line; check carrier/onboard LED loads. Power
+  the buffer and pixel together, keep wiring short, and avoid driving unpowered
+  devices. Disconnect the data connection if it interferes with programming.
+
+Configure `kStatusLedEnabled`, `kStatusLedPin` and `kStatusLedBrightness` in
+`include/Config.h`. Defaults are enabled, GPIO2 and **24/255** maximum per-channel
+brightness. Disable it if not fitted; no LED acknowledgement is expected.
+GPIO21/22 remain dedicated to the OLED; GPIO0/15 remain bench interlocks.
+Compile-time checks reject motor, encoder, OLED, bench and memory pin conflicts.
+Do not substitute GPIO12 without checking flash-voltage strapping.
+
+Driving indications, highest priority first:
+
+- **Flashing red, 4 Hz:** latched software fault/stop; inspect OLED/serial.
+- **Steady amber:** calibration locked (also takes priority over missing input).
+- **Flashing blue, 1 Hz:** controller input missing or stale.
+- **Flashing yellow, 2 Hz:** center controls and release R2 to rearm.
+- **Steady green:** ready; press R2 while centered to enable driving.
+- **Steady cyan:** drive-enabled, even if targets are zero; not measured motion.
+- **White:** initialization, before the main loop starts.
+
+Bench indications: steady violet = idle; violet flashing at 1 Hz = manual
+measurement; yellow flashing at 2 Hz = waiting for deadman release/press;
+cyan flashing at 4 Hz = powered trial; steady green = completed PASS;
+steady red = completed FAIL/not measured; red flashing at 4 Hz = bench fault.
+These indicate session status, not an independent authorization to apply power.
+
+The native RMT channel 0 generates the waveform and >300 µs latch asynchronously.
+Updates run after motor safety/control work, skip busy transfers and unchanged
+colors, and add no LED libraries, motor PWM channels or animation delays.
+Driver errors disable LED updates until reboot without changing motor logic.
+A disconnected pixel is not detectable; a frozen/green/off LED does **not**
+prove that motors are stopped or hardware RUN is off. Physical color, electrical
+and control-timing verification still require raised-wheel hardware testing.
+
 ### Motors and encoders
 
 Driver 1 handles the front axle; driver 2 handles the rear axle.
@@ -85,7 +136,7 @@ Do not wire this as conventional three-pin-per-motor PWM control.
 - GPIO5 is a strapping pin controlling **SDIO-slave timing**, not flash voltage
   or UART download selection. An encoder may change that sampled strap; this
   project does not use SDIO-slave mode. Check carrier-specific circuitry.
-- GPIO2 and GPIO12 are unused; do not add loads/pulls that violate your exact
+- GPIO2 is the status LED data pin; GPIO12 is unused. Preserve the exact
   module's boot/flash-voltage requirements.
 - GPIO13/14 are used as motor outputs, so their JTAG functions are unavailable.
 

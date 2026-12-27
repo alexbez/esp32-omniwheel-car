@@ -6,6 +6,10 @@ namespace config {
 constexpr uint8_t kControllerAddress[6] = {0x8C, 0x41, 0xF2, 0xAE, 0xE2, 0xB9};
 
 // Headless WROVER: no display or I2C bus is initialized. GPIO21/22 are free.
+// One external WS2812 (GRB, 800 kHz). GPIO2 must stay LOW/floating at boot.
+constexpr bool kStatusLedEnabled = true;
+constexpr uint8_t kStatusLedPin = 2;
+constexpr uint8_t kStatusLedBrightness = 24;  // Maximum channel value, 0..255.
 
 // Measure A-rising-edge counts over one OUTPUT shaft revolution.
 // Assumes 11 A pulses/motor revolution; verify counts before unlocking.

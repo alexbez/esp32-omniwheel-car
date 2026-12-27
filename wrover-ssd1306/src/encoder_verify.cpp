@@ -1,5 +1,6 @@
 #include "EncoderVerification.h"
 #include "Oled.h"
+#include "StatusLed.h"
 
 #include <Arduino.h>
 #include <driver/gpio.h>
@@ -39,6 +40,7 @@ unsigned inputLength = 0;
 bool discardInput = false;
 uint32_t inputAt = 0;
 Oled screen;
+status_led::StatusLed statusLed;
 bool watchdogReady = false;
 
 void IRAM_ATTR encoderRise(void* arg) {
@@ -299,6 +301,7 @@ void setup() {
     pinMode(limits::kIndexOrStopPin, INPUT);  // External 10k pull-up to 3V3.
     if (limits::kOutputIndexEnabled)
         attachInterrupt(limits::kIndexOrStopPin, outputIndex, FALLING);
+    statusLed.begin(millis());
     Serial.setTxBufferSize(2048);
     Serial.begin(115200);
     // Do not print non-JSON display messages into the bench serial protocol.
@@ -352,5 +355,6 @@ void loop() {
     events();
     flushMessage();
     outputs(millis());  // Applies any TX queue fault before the next iteration.
+    statusLed.update(status_led::bench(session.state, session.result.status), millis());
     delay(1);
 }
