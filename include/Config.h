@@ -6,8 +6,9 @@ namespace config {
 constexpr uint8_t kControllerAddress[6] = {0x8C, 0x41, 0xF2, 0xAE, 0xE2, 0xB9};
 
 // Measure A-rising-edge counts over one OUTPUT shaft revolution.
-// For a verified ratio G and 11 A pulses/motor revolution: counts = 11 * G.
-constexpr float kCountsPerWheelRev = 0.0f;
+// Assumes 11 A pulses/motor revolution; verify counts before unlocking.
+constexpr float kGearRatio = 103.0f;
+constexpr float kCountsPerWheelRev = 11.0f * kGearRatio;
 constexpr bool kCalibrationConfirmed = false;
 
 constexpr uint32_t kControlPeriodUs = 20000;  // 50 Hz

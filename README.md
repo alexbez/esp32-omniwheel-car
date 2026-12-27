@@ -10,7 +10,9 @@ Ordinary omniwheels mounted like conventional car wheels cannot use this mixer.
 
 **The shipped configuration cannot drive motors.** Configure and verify encoder
 counts per gearbox-output revolution in `include/Config.h`, then explicitly set
-`kCalibrationConfirmed = true`. The gearbox ratio is intentionally not guessed.
+`kCalibrationConfirmed = true`. The configured gearbox ratio is **103:1**,
+giving **1,133 counts per wheel revolution** assuming 11 A pulses per motor
+revolution; hardware verification is still required.
 
 ## Wiring
 
@@ -160,7 +162,8 @@ not safety-rated brakes or protection against a failed driver/MCU.
    or use a safely isolated, current-limited calibration fixture instead.
 3. This decoder counts **A rising edges only**, with B sampled for direction.
    If “11 pulses” means 11 A cycles per motor revolution, expected counts per
-   output revolution are **11 × reduction ratio**. No ×2 or ×4 multiplier applies.
+   output revolution are **11 × 103 = 1,133** for the configured **103:1** gearbox.
+   No ×2 or ×4 multiplier applies.
    If the vendor quotes combined edges rather than A cycles, that figure will
    differ; the measured count is authoritative. **60 RPM cannot determine ratio.**
 4. Verify all four motors have the same counts/revolution. The current shared
