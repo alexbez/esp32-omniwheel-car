@@ -1,24 +1,32 @@
 #!/usr/bin/env python3
-"""Compile and run portable controller tests without an ESP32 or extra packages."""
+"""Run portable C++ and Python controller/verification tests without an ESP32."""
 
 from pathlib import Path
 import os
 import shlex
 import subprocess
+import sys
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory(prefix="robocar-tests-") as directory:
-    binary = Path(directory) / "control_tests"
-    subprocess.run(
-        [
-            *shlex.split(os.environ.get("CXX", "c++")),
-            "-std=c++11", "-Wall", "-Wextra", "-Werror", "-pedantic",
-            "-fsanitize=address,undefined",
-            "-I", str(root / "include"),
-            str(root / "tests" / "test_control.cpp"),
-            "-o", str(binary),
-        ],
-        check=True,
-    )
-    subprocess.run([str(binary)], check=True)
+    for source in ("test_control.cpp", "test_encoder_verification.cpp"):
+        binary = Path(directory) / Path(source).stem
+        subprocess.run(
+            [
+                *shlex.split(os.environ.get("CXX", "c++")),
+                "-std=c++11", "-Wall", "-Wextra", "-Werror", "-pedantic",
+                "-fsanitize=address,undefined",
+                "-I", str(root / "include"),
+                str(root / "tests" / source),
+                "-o", str(binary),
+            ],
+            check=True,
+        )
+        subprocess.run([str(binary)], check=True)
+
+subprocess.run(
+    [sys.executable, "-m", "unittest", "discover", "-s", str(root / "tests"),
+     "-p", "test_encoder_verify_host.py"],
+    check=True,
+)

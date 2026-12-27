@@ -195,6 +195,141 @@ ramps targets toward zero, while deadman/fault stops bypass the ramp.
 Coasting does not hold position and the fixed reversal delay does not measure
 whether a wheel has stopped. No battery-voltage/current sensing is installed.
 
+## Dedicated encoder verification firmware
+
+The separate **`encoder_verify`** build is a bench instrument, not driving
+firmware. `tdisplay` remains the default build. It does not use Bluetooth, PID,
+or change `kCalibrationConfirmed`. Its default configuration **cannot energize
+motors**. Verify on the original T-Display only, not the S3 variant.
+
+### Passive test: no extra reference sensor
+
+Keep motor power disconnected, hardware RUN off, and all wheels clear of the
+bench. Verify encoder power, common ground and 3.3 V-safe signals as described
+above. Do not force a gearbox that resists back-driving.
+
+Build and upload explicitly, with GPIO0/LEFT released during reset/flashing:
+
+```sh
+pio run -e encoder_verify
+pio run -e encoder_verify -t upload --upload-port /dev/cu.YOUR_PORT
+python3 -m venv .venv
+.venv/bin/python -m pip install pyserial
+.venv/bin/python tools/encoder_verify.py --port /dev/cu.YOUR_PORT --mode passive --wheel all
+```
+
+Close any other serial monitor before running the tool. GPIO2 encoder B may
+need isolation for flashing, then reconnection for the test. On opening the
+serial port, a board reset is normal; never open another monitor during a trial.
+
+The runner observes stationary encoders for 30 seconds, then guides one
+measurement forward and backward per wheel. Mark the **output hub/shaft**, not
+a mecanum roller. Start stopped at the mark, turn exactly ten complete
+revolutions without reversing, and stop at the same mark. The tool waits for
+stable endpoints. Only the selected encoder may change. Forward movement must
+increase its count; correct a wrong `encoderSign` with motor power disconnected,
+rebuild, and repeat. Physical wheel identity/direction still need your observation.
+
+Expected: **11,330 A-rising-edge counts / 10 turns = 1,133 counts/revolution**.
+The proposed bench tolerance is ±0.5%, not a manufacturer-specified tolerance.
+Passive mode does not establish same-direction repeatability from its single
+trial in each direction; repeat the procedure for more evidence.
+
+### Powered indexed test: optional additional hardware
+
+First verify the exact motor's driver-current suitability and physical direction.
+Secure the raised chassis, use a current-limited motor supply, and keep an
+independent motor-power disconnect accessible. Retain the hardware RUN/STBY
+switch and all reset pull-downs; this firmware neither controls nor senses RUN.
+Low duty and software timeouts are **not current protection**.
+
+1. Fit an independent sensor generating **one clean falling edge per output-shaft
+   revolution**. Connect its output to **GPIO35**, with common ground and a
+   verified 3.3 V-compatible signal. For an open-collector output, use an
+   appropriate external pull-up (typically 4.7–10 kΩ to 3.3 V). GPIO35 has no
+   internal pull-up. Verify pulse quality and one-pulse-per-turn behavior
+   independently before use.
+2. GPIO35 is shared with the onboard RIGHT button: **do not press that button
+   with the index sensor configured**. It is not then a stop button.
+3. In `include/VerificationConfig.h`, explicitly set both
+   `kOutputIndexEnabled` and `kPoweredTestsEnabled` to `true`. Rebuild and upload
+   `encoder_verify` with motor power disconnected and RUN off. This opt-in
+   intentionally permits restricted diagnostic motion without unlocking the
+   driving configuration.
+4. Start the runner and follow the session, sensor-attachment, and per-trial
+   confirmations. Move the sensor to the prompted wheel only while motor power
+   is disconnected. Reconnect power/close RUN only after securing the setup.
+
+```sh
+.venv/bin/python tools/encoder_verify.py --port /dev/cu.YOUR_PORT --mode indexed --wheel FL --trials 3 --duties 20,25
+```
+
+Each trial requires releasing GPIO0/LEFT, then freshly pressing and **holding**
+it after the command. Release to abort. The button must be released for at least
+50 ms, and the authorization window is 15 seconds. Do not hold it during boot.
+Only one wheel runs, at 20% duty by default (25% only when requested), with a
+conservative ramp. No automatic duty increase or retry occurs after a stall.
+Low duty may be insufficient to move the motor; investigate rather than forcing
+it. Check actual physical direction immediately and disconnect power if wrong.
+
+The first index edge establishes the boundary; the eleventh completes ten
+measured revolutions. ISR-captured encoder endpoints exclude partial startup
+and post-stop coasting. Trials repeat three times in each polarity for each
+requested duty, with fresh physical authorization every time. Dwell requires
+at least one second stopped and one second without encoder edges; this is
+**not** a safety-rated indication of standstill.
+
+Heartbeat loss after 300 ms, button release, malformed commands, unexpected
+other-wheel activity, reversed/inconsistent feedback, excessive pulse rate,
+missing index/progress, a loop overrun, or a 90-second running limit aborts the
+test. Startup allows two seconds for encoder progress, then one second without
+progress aborts; the index timeout is 15 seconds. Outputs coast rather than
+brake. A task watchdog requests a reset on a stalled main loop, but cannot
+guarantee a safe physical stop. Always use the motor-power disconnect if needed.
+
+### Results, abort recovery and restoring driving firmware
+
+The runner writes timestamped JSON plus status/results CSV under
+`encoder-results/`, or a custom `--output-prefix`. It captures count signs,
+reference type, counts/revolution, error, duty, repeatability, and inferred
+ratio. Indexed results also include independent index-derived average
+`reference_rpm`; manual duration includes operator pauses and is not a speed
+measurement. PASS applies only to the reported checks. Missing evidence is
+NOT_MEASURED; interrupted tests record an abort. No real hardware has been
+verified by the software's host tests.
+
+**Counts per output revolution verify encoder resolution × gearbox ratio.**
+The reported ratio is explicitly **inferred assuming 11 A cycles per motor
+revolution**, not an independent proof of 103:1. Validate the encoder resolution
+with a motor-shaft index/logic analyzer, or independently count motor turns per
+output turn. A single output-index channel cannot determine physical direction.
+Never use configured-RPM telemetry as independent ratio evidence.
+
+After an abort, open RUN and disconnect motor power, release the buttons, and
+investigate the reported fault. Do not restart automatically. The serial
+protocol supports explicit `RESET` only while stopped with GPIO0 released;
+it clears session authorization. Restart the runner/board for a fresh session
+after correcting the cause. In passive configuration only, RIGHT also latches
+a stop.
+
+For diagnostics, the bounded 115200-baud protocol accepts newline-terminated
+`HELLO`, `HB`, `STATUS`, `CONFIRM BENCH`, `MANUAL FL 10`, `END`,
+`RUN FL 1 20 10`, `STOP`, and `RESET`. RUN arguments are wheel, polarity
+(`1`/`-1`), duty percent (1–25) and output turns (1–50).
+Responses are JSON lines, with status at 5 Hz. The supplied runner maintains
+heartbeats even during operator prompts; a serial monitor alone does not.
+
+When finished, disconnect motor power, set both verification opt-ins back to
+`false`, and restore the driving firmware explicitly:
+
+```sh
+pio run -e tdisplay -t upload --upload-port /dev/cu.YOUR_PORT
+```
+
+Keep `kCalibrationConfirmed = false` until the full driving commissioning
+procedure is complete. Run all portable C++/Python regression tests with
+`python3 tests/run_tests.py`; no pyserial package is needed for these tests.
+
 ## Telemetry and source layout
 
 The landscape screen refreshes at 5 Hz with state, DS4 link/battery, and each
@@ -212,6 +347,10 @@ if the serial TX buffer is full so telemetry does not block motor control.
 - `include/Control.h`: portable mecanum, PID, safety and reversal logic.
 - `src/main.cpp`: hardware initialization, interrupts, Bluetooth, 50 Hz control
   and display/serial integration.
+- `src/encoder_verify.cpp`: isolated bench firmware and bounded serial adapter.
+- `include/EncoderVerification.h`, `include/VerificationConfig.h`: portable
+  measurement/interlock logic and explicit bench-only opt-ins.
+- `tools/encoder_verify.py`: interactive serial runner and CSV/JSON capture.
 - `tests/`: host-side regression tests; not a substitute for hardware validation.
 
 ## Hardware/library references
